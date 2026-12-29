@@ -1,0 +1,117 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal Sprint • Reaction arena</title><style>
+*{box-sizing:border-box}body{margin:auto;max-width:1200px;padding:3vw;background:#101221;color:#f7f9ff;font:17px system-ui}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1,h2{font:italic 900 clamp(32px,6vw,80px)/1 system-ui;letter-spacing:-.06em;margin:12px 0;text-transform:uppercase}
+em,a{color:#9cffcf}main{display:grid;grid-template-columns:3fr 1fr;gap:24px;margin-top:24px}
+section,aside{border:1px solid #434761;border-radius:22px;padding:20px;background:#1b1f37}
+nav{font:700 18px monospace}progress{width:100%;accent-color:#9cffcf;margin:15px 0}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;touch-action:manipulation}
+button{cursor:pointer;font:bold 19px system-ui;border:0;border-radius:16px;background:#9cffcf;color:#142936;padding:15px}
+#grid button{height:clamp(72px,15vh,155px);background:#292e4e;color:#9299c7;font-size:24px}
+#grid .hit{background:#95ffd3;color:#11182e;box-shadow:0 0 26px #7bffbc40;font-size:38px}
+#grid .avoid{background:#ff8796;color:#411727;font-size:38px}
+#grid button:disabled{cursor:default}#message{min-height:48px}h3{color:#aeb7ec;margin-top:0}ol{padding-left:28px}li{padding:12px 2px;border-bottom:1px solid #373d61;font: bold 17px monospace}
+li b{float:right;color:#9cffcf}small{color:#b7bedf}body.board main{display:block}body.board section,body.board a{display:none}body.board li{font-size:3vh}
+@media(max-width:740px){main{grid-template-columns:1fr}section{padding:12px}nav{font-size:14px}}
+</style><header><h1>Signal <em>Sprint</em></h1><a href="?board" target="_blank">Open scoreboard ↗</a></header>
+<main><section><nav><span id="clock">30.0 s</span><span id="score">0 pts</span><span id="combo">0 streak</span></nav>
+<progress max="30" value="30"></progress><div id="grid"></div>
+<p id="message" role="status">Tap the green circle. Avoid pink crosses. Use touch, mouse or keys 1–9.</p><button id="start">Start round →</button></section>
+<aside><h3>Today's fastest</h3><ol></ol><small>Local high scores · 30 seconds<br>Hit +100 · Miss −50<br>Faster hits and streaks earn extra points.</small></aside></main>
+<script>
+const get=id=>document.getElementById(id)
+const grid=get('grid'),start=get('start'),message=get('message')
+const storageKey=()=> 'signal-sprint-'+new Date().toDateString()
+function rankings(){
+  const rows=JSON.parse(localStorage.getItem(storageKey())||'[]')
+  document.querySelector('ol').replaceChildren(...rows.map(({name,points})=>{
+    const li=document.createElement('li'),b=document.createElement('b')
+    li.textContent=name
+    b.textContent=points
+    li.append(b)
+    return li
+  }))
+  return rows
+}
+if(location.search==='?board')document.body.className='board'
+rankings()
+addEventListener('storage',rankings)
+setInterval(rankings,30000)
+let active=false,points,streak,target=-1,shown,deadline,hits,attempts,latency,timer
+const pads=Array.from({length:9},(_,i)=>{
+  const button=document.createElement('button')
+  button.textContent=i+1
+  button.disabled=true
+  button.onclick=()=>strike(i)
+  grid.append(button)
+  return button
+})
+function next(){
+  target=(target+1+Math.floor(Math.random()*8))%9
+  const trap=(target+1+Math.floor(Math.random()*8))%9
+  pads.forEach((pad,i)=>{
+    pad.className=i===target?'hit':i===trap?'avoid':''
+    pad.textContent=i===target?'●':i===trap?'×':i+1
+    pad.setAttribute('aria-label','Key '+(i+1)+' '+(i===target?'target':i===trap?'avoid':'empty'))
+  })
+  shown=performance.now()
+}
+function strike(i){
+  if(!active)return
+  if(performance.now()>=deadline)return finish()
+  attempts++
+  if(i===target){
+    const ms=Math.round(performance.now()-shown)
+    latency+=ms
+    hits++
+    points+=100+Math.max(0,60-Math.floor(ms/10))+5*Math.min(streak++,10)
+    message.textContent=ms+' ms • '+hits+' hits'
+  }else{
+    streak=0
+    points=Math.max(0,points-50)
+    message.textContent='Miss • streak reset'
+  }
+  get('score').textContent=points+' pts'
+  get('combo').textContent=streak+' streak'
+  next()
+}
+function finish(){
+  if(!active)return
+  active=false
+  clearInterval(timer)
+  pads.forEach((pad,i)=>{pad.disabled=true;pad.className='';pad.textContent=i+1;pad.removeAttribute('aria-label')})
+  message.textContent='Round over • '+points+' points • '+Math.round(100*hits/(attempts||1))+'% accuracy • '+(hits?Math.round(latency/hits)+' ms average':'0 hits')
+  if(hits){
+    const rows=rankings()
+    const name='Pilot '+String(Date.now()).slice(-4)
+    message.textContent+=' • '+name
+    rows.push({name,points})
+    localStorage.setItem(storageKey(),JSON.stringify(rows.sort((a,b)=>b.points-a.points).slice(0,10)))
+    rankings()
+  }
+  start.hidden=false
+  start.textContent='Next player →'
+  get('clock').textContent='0.0 s'
+  document.querySelector('progress').value=0
+}
+start.onclick=()=>{
+  if(active)return
+  active=true
+  points=streak=hits=attempts=latency=0
+  get('score').textContent='0 pts'
+  get('combo').textContent='0 streak'
+  message.textContent='Find the circle!'
+  start.hidden=true
+  pads.forEach(pad=>pad.disabled=false)
+  deadline=performance.now()+30000
+  next()
+  timer=setInterval(()=>{
+    const left=Math.max(0,(deadline-performance.now())/1000)
+    get('clock').textContent=left.toFixed(1)+' s'
+    document.querySelector('progress').value=left
+    if(!left)finish()
+  },40)
+}
+addEventListener('keydown',e=>{if(!e.repeat&&/^[1-9]$/.test(e.key))strike(Number(e.key)-1)})
+</script></html>
